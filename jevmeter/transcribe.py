@@ -6,11 +6,12 @@ Two ways to get sentences:
   * without one: whisper's own words are split into sentences and attributed to a single speaker.
 """
 import difflib
+import hashlib
 import json
 import os
 import re
 
-from .util import load_audio, log
+from .util import load_audio, log, probe_duration
 
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(])")
 norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -133,24 +134,44 @@ def _fill_gaps(sents):
         sents[i]["end"] = max(sents[i]["end"], sents[i]["start"] + 0.3)
 
 
-def build_sentences(video, work, transcript=None, model="small", language="en", start=None, end=None, speaker_name=None):
-    wpath = os.path.join(work, "whisper_words.json")
+def cached_words(video, work, model="small", language="en", start=None, end=None):
+    """Whisper words for these exact settings, from the cache if this video was already transcribed with them."""
+    settings = [os.path.basename(video), os.path.getsize(video), model, language, start or 0, end]
+    wpath = os.path.join(work, f"whisper_words.{hashlib.sha256(json.dumps(settings).encode()).hexdigest()[:12]}.json")
     if os.path.exists(wpath):
-        words = json.load(open(wpath))
-    else:
-        dur = (end - (start or 0)) if end is not None else None
-        words = whisper_words(video, model, language, start, dur)
-        json.dump(words, open(wpath, "w"))
+        with open(wpath) as f:
+            return json.load(f)
+    words = whisper_words(video, model, language, start, (end - (start or 0)) if end is not None else None)
+    with open(wpath + ".tmp", "w") as f:
+        json.dump(words, f)
+    os.replace(wpath + ".tmp", wpath)
+    return words
+
+
+def build_sentences(video, work, transcript=None, model="small", language="en", start=None, end=None, speaker_name=None):
+    if end is not None and end <= (start or 0):
+        raise SystemExit(f"--end {end:g} has to be later than --start {start or 0:g}")
+    if start:
+        length = probe_duration(video)
+        if start >= length:
+            raise SystemExit(f"--start {start:g} is past the end of the video, which is {length:.0f} s long")
+    words = cached_words(video, work, model, language, start, end)
     if transcript:
         turns = parse_transcript(transcript)
         if start is not None or end is not None:
             log("note: --start/--end with a transcript still aligns the whole transcript; out-of-range sentences are dropped")
         sents, _ = align(turns, words)
         lo, hi = (start or 0), (end or 1e12)
-        sents = [s for s in sents if not s.get("interpolated") or lo <= s["start"] <= hi]
+        if start or end is not None:
+            # lines from outside the range have no audio to match, so only what lies between two matched lines is in it
+            hit = [i for i, s in enumerate(sents) if not s.get("interpolated")]
+            sents = sents[hit[0]:hit[-1] + 1] if hit else []
         sents = [s for s in sents if lo - 1 <= s["start"] <= hi + 1]
     else:
         sents = from_words(words, (speaker_name or "SPEAKER").upper())
+    if not sents:
+        where = "this part of the video; check --start and --end" if start or end is not None else "this video"
+        raise SystemExit(("no transcript line matches the speech in " if transcript else "no speech found in ") + where)
     for i, s in enumerate(sents):
         s["id"] = i
     json.dump(sents, open(os.path.join(work, "sentences.json"), "w"))

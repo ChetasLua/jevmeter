@@ -3,6 +3,7 @@ import json
 import os
 import statistics as st
 
+from .score import is_steering
 from .util import log
 
 
@@ -16,7 +17,7 @@ def pick_speakers(sents, requested=None):
             r = r.strip().upper()
             hit = next((n for n in names if n == r), None) or next((n for n in names if r in n), None)
             if not hit:
-                raise SystemExit(f"speaker {r!r} not in transcript; found: {', '.join(sorted(names))}")
+                raise SystemExit(f"speaker {r!r} has no lines in the transcript, or in the --start/--end part of it; found: {', '.join(sorted(names))}")
             out.append(hit)
         return out[:2]
     top = sorted(names, key=names.get, reverse=True)
@@ -43,7 +44,8 @@ def build_timeline(sents, scores, speakers, preset, work):
     idx_keys = [q["key"] for q in qs if q.get("index", False)]
     summary = {"speakers": {}, "sentences": len(rows), "input_tokens": sum(r["tokens"] for r in rows),
                "output_tokens": sum(r["output_tokens"] for r in rows), "median_ms": st.median(r["ms"] for r in rows),
-               "models": sorted({r["model"] for r in rows if r["model"]}), "thresholds": thresholds, "index_keys": idx_keys}
+               "models": sorted({r["model"] for r in rows if r["model"]}), "thresholds": thresholds, "index_keys": idx_keys,
+               "steering_suspects": [{"speaker": s["speaker"], "start": s["start"], "text": s["text"]} for s in sents if is_steering(s["text"])]}
     for sp in speakers:
         rs = [r for r in rows if r["speaker"] == sp]
         if not rs:

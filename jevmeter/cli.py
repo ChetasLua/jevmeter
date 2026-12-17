@@ -330,7 +330,7 @@ def main(argv=None):
     r.add_argument("--model", default="jev-latest")
     r.add_argument("--threads", type=int, default=6, help="parallel Jev requests")
     r.add_argument("--workers", type=int, default=max(1, min(4, (os.cpu_count() or 2) // 2)), help="parallel render processes")
-    r.add_argument("--price", type=float, default=0.042, help="$ per 1M input tokens for the cost counter (check console.typesafe.ai)")
+    r.add_argument("--price", type=float, default=0.042, help="$ per 1M input tokens; the resulting cost is drawn into the video, so check console.typesafe.ai first")
     r.add_argument("--score-only", action="store_true", help="stop after scoring and print the summary JSON")
     r.set_defaults(func=cmd_run)
     sub.add_parser("setup", help="save your TypeSafe API key (stored in your user config, never in the project)").set_defaults(func=cmd_setup)

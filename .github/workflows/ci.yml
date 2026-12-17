@@ -18,3 +18,5 @@ jobs:
           jevmeter --help
           python -c "import json,glob; [json.load(open(p)) for p in glob.glob('jevmeter/presets/*.json')]; print('presets ok')"
           python -c "from jevmeter.transcribe import parse_transcript, split_sentences; t=parse_transcript('examples/mock_debate_transcript.txt'); assert len(t)==17; assert len(split_sentences(t[1]['text']))>=3; print('transcript ok')"
+      - name: Tests (offline, against a local stand-in API)
+        run: python -m unittest discover -s tests -v
